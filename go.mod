@@ -2,7 +2,7 @@ module github.com/potibm/s3hog
 
 go 1.27
 
-require github.com/johannesboyne/gofakes3 v1.2.0
+require github.com/johannesboyne/gofakes3 v1.4.0
 
 require (
 	github.com/ryszard/goskiplist v0.0.0-20150312221310-2dfbae5fcf46 // indirect
