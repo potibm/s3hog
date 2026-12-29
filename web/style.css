@@ -16,3 +16,11 @@ tr:last-child td { border-bottom:none; }
 a { color:var(--accent); text-decoration:none; margin-right:10px; }
 button.del { background:transparent; color:var(--danger); border:1px solid var(--danger); padding:4px 8px; border-radius:4px; cursor:pointer; font-size:12px; }
 .empty { color:var(--muted); text-align:center; padding:32px; }
+button.preview { background:transparent; color:var(--accent); border:1px solid var(--accent); padding:4px 8px; border-radius:4px; cursor:pointer; font-size:12px; margin-right:8px; }
+.modal { position:fixed; inset:0; background:rgba(0,0,0,.7); display:flex; align-items:center; justify-content:center; padding:24px; z-index:10; }
+.modal[hidden] { display:none; }
+.modal-box { background:var(--card); border:1px solid #2a2e36; border-radius:8px; width:min(900px, 100%); max-height:86vh; display:flex; flex-direction:column; }
+.modal-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px; border-bottom:1px solid #2a2e36; }
+.modal-title { color:var(--muted); font-size:13px; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap:anywhere; }
+#previewClose { background:transparent; border:none; color:var(--fg); font-size:22px; line-height:1; cursor:pointer; }
+.modal-box pre { margin:0; padding:14px; overflow:auto; white-space:pre-wrap; word-break:break-word; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13px; line-height:1.45; }

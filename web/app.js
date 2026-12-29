@@ -3,8 +3,26 @@ const bucketFilter = document.getElementById('bucketFilter');
 const search = document.getElementById('search');
 const status = document.getElementById('status');
 const empty = document.getElementById('empty');
+const previewModal = document.getElementById('previewModal');
+const previewTitle = document.getElementById('previewTitle');
+const previewContent = document.getElementById('previewContent');
+
+const PREVIEW_MAX_SIZE = 50 * 1024;
+const PREVIEW_EXTENSIONS = new Set([
+  'txt', 'json', 'xml', 'atom', 'yaml', 'yml', 'csv', 'md', 'log', 'ini', 'toml', 'conf',
+]);
 
 let objects = [];
+
+function extensionOf(key) {
+  const base = String(key).split('/').pop();
+  const idx = base.lastIndexOf('.');
+  return idx >= 0 ? base.slice(idx + 1).toLowerCase() : '';
+}
+
+function isPreviewable(o) {
+  return o.size <= PREVIEW_MAX_SIZE && PREVIEW_EXTENSIONS.has(extensionOf(o.key));
+}
 
 function fmtSize(n) {
   if (n < 1024) return n + ' B';
@@ -35,6 +53,7 @@ function render() {
       <td>${fmtSize(o.size)}</td>
       <td>${fmtDate(o.lastModified)}</td>
       <td>
+        ${isPreviewable(o) ? `<button class="preview" type="button" data-bucket="${escape(o.bucket)}" data-key="${escape(o.key)}">Preview</button>` : ''}
         <a href="/download?bucket=${encodeURIComponent(o.bucket)}&key=${encodeURIComponent(o.key)}" download>Download</a>
       </td>`;
     tbody.appendChild(tr);
@@ -54,6 +73,43 @@ function render() {
 
 function escape(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function escapeAttr(s){ return String(s).replace(/"/g,'&quot;'); }
+
+async function openPreview(bucket, key) {
+  previewTitle.textContent = `${bucket}/${key}`;
+  previewContent.textContent = 'Loading…';
+  previewModal.hidden = false;
+  try {
+    const url = `/api/preview?bucket=${encodeURIComponent(bucket)}&key=${encodeURIComponent(key)}`;
+    const res = await fetch(url);
+    if (!res.ok) {
+      previewContent.textContent = `Preview not available (${res.status}).`;
+      return;
+    }
+    // textContent only: stored content is never interpreted as HTML.
+    previewContent.textContent = await res.text();
+  } catch (err) {
+    previewContent.textContent = 'Preview failed to load.';
+  }
+}
+
+function closePreview() {
+  previewModal.hidden = true;
+  previewContent.textContent = '';
+  previewTitle.textContent = '';
+}
+
+tbody.addEventListener('click', (e) => {
+  const btn = e.target.closest('button.preview');
+  if (!btn) return;
+  openPreview(btn.dataset.bucket, btn.dataset.key);
+});
+document.getElementById('previewClose').addEventListener('click', closePreview);
+previewModal.addEventListener('click', (e) => {
+  if (e.target === previewModal) closePreview();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !previewModal.hidden) closePreview();
+});
 
 async function load() {
   const res = await fetch('/api/objects');

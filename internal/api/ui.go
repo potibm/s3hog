@@ -7,13 +7,38 @@ import (
 	"net/http"
 	"path"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/johannesboyne/gofakes3"
 	"github.com/potibm/s3hog/internal/events"
 	"github.com/potibm/s3hog/internal/model"
 	"github.com/potibm/s3hog/internal/storage"
 )
+
+// previewMaxSize is the maximum object size (in bytes) that the web UI
+// will load into a plain-text preview.
+const previewMaxSize int64 = 50 * 1024
+
+// previewExtensions is an allow-list of file extensions that may be previewed
+// as plain text. Active content types (html, svg, js, ...) are intentionally
+// excluded. Keep in sync with PREVIEW_EXTENSIONS in web/app.js.
+var previewExtensions = map[string]struct{}{
+	".txt":  {},
+	".json": {},
+	".xml":  {},
+	".atom": {},
+	".yaml": {},
+	".yml":  {},
+	".csv":  {},
+	".md":   {},
+	".log":  {},
+	".ini":  {},
+	".toml": {},
+	".conf": {},
+}
 
 // UIHandler serves the web UI, REST API and SSE.
 type UIHandler struct {
@@ -41,6 +66,8 @@ func (h *UIHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.handleObjects(w, r)
 	case "/download":
 		h.handleDownload(w, r)
+	case "/api/preview":
+		h.handlePreview(w, r)
 	case "/events":
 		h.handleSSE(w, r)
 	default:
@@ -198,6 +225,74 @@ func (h *UIHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, _ = io.Copy(w, obj.Contents)
+}
+
+func (h *UIHandler) handlePreview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+
+		return
+	}
+
+	bucket := r.URL.Query().Get("bucket")
+
+	key := r.URL.Query().Get("key")
+	if bucket == "" || key == "" {
+		http.Error(w, "missing bucket/key", http.StatusBadRequest)
+
+		return
+	}
+
+	// Always serve previews as inert plain text: never reflect stored content
+	// as an active content type, and block sniffing/rendering entirely.
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+
+	ext := strings.ToLower(path.Ext(key))
+	if _, ok := previewExtensions[ext]; !ok {
+		http.Error(w, "preview not supported for this file type", http.StatusUnsupportedMediaType)
+
+		return
+	}
+
+	obj, err := h.backend.GetObject(bucket, key, nil)
+	if err != nil {
+		http.Error(w, "not found", http.StatusNotFound)
+
+		return
+	}
+	defer obj.Contents.Close()
+
+	if obj.Size > previewMaxSize {
+		http.Error(w, "file too large for preview", http.StatusRequestEntityTooLarge)
+
+		return
+	}
+
+	// Read at most previewMaxSize+1 bytes so we never buffer more than the
+	// limit, even if the reported size is missing or stale.
+	data, err := io.ReadAll(io.LimitReader(obj.Contents, previewMaxSize+1))
+	if err != nil {
+		http.Error(w, "failed to read object", http.StatusInternalServerError)
+
+		return
+	}
+
+	if int64(len(data)) > previewMaxSize {
+		http.Error(w, "file too large for preview", http.StatusRequestEntityTooLarge)
+
+		return
+	}
+
+	if !utf8.Valid(data) {
+		http.Error(w, "file is not valid UTF-8 text", http.StatusUnsupportedMediaType)
+
+		return
+	}
+
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	_, _ = w.Write(data)
 }
 
 func (h *UIHandler) handleSSE(w http.ResponseWriter, r *http.Request) {
